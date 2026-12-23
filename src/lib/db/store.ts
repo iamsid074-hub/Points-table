@@ -389,6 +389,47 @@ export function createMatch(params: {
   return match;
 }
 
+export function ensureMatchExists(params: {
+  id: string;
+  tournamentId?: string;
+  matchNumber?: number;
+  title?: string;
+  mapName?: string;
+}): Match {
+  const db = readDb();
+  const existing = db.matches.find((m) => m.id === params.id);
+  if (existing) return existing;
+
+  const fallbackTournamentId =
+    params.tournamentId || db.tournaments[0]?.id || "tour-apex-s4";
+  const tMatches = db.matches.filter(
+    (m) => m.tournamentId === fallbackTournamentId
+  );
+  const nextNumber =
+    params.matchNumber ||
+    tMatches.reduce((acc, m) => Math.max(acc, m.matchNumber), 0) + 1;
+  const now = new Date().toISOString();
+
+  const hydrated: Match = {
+    id: params.id,
+    tournamentId: fallbackTournamentId,
+    matchNumber: nextNumber,
+    title: params.title?.trim() || `Match ${nextNumber}`,
+    mapName: params.mapName?.trim() || "Erangel",
+    scheduledAt: now,
+    status: "draft",
+    allocationVersion: 1,
+    currentStep: 1,
+    publishedRevision: null,
+    publishedAt: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+  db.matches.push(hydrated);
+  writeDb(db);
+  return hydrated;
+}
+
 export function updateMatchMeta(
   matchId: string,
   patch: Partial<Pick<Match, "currentStep" | "status" | "title" | "mapName">>
