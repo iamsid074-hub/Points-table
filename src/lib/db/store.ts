@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "crypto";
 import fs from "fs";
+import os from "os";
 import path from "path";
 import type {
   AttendanceRecord,
@@ -35,12 +36,23 @@ import {
 } from "@/lib/engine/scoring";
 import { getConfiguredOcrProvider } from "@/lib/extraction/ocr-adapter";
 
-const DATA_DIR = path.resolve(process.cwd(), ".data");
-const DB_FILE = path.join(DATA_DIR, "pointstable.json");
-const UPLOAD_DIR = path.resolve(
-  process.cwd(),
-  process.env.PRIVATE_UPLOAD_DIR || ".data/uploads"
+const IS_SERVERLESS = Boolean(
+  process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME
 );
+const DATA_DIR = IS_SERVERLESS
+  ? path.join(os.tmpdir(), "pointstable-data")
+  : path.resolve(process.cwd(), ".data");
+const DB_FILE = path.join(DATA_DIR, "pointstable.json");
+const UPLOAD_DIR = IS_SERVERLESS
+  ? path.join(os.tmpdir(), "pointstable-uploads")
+  : path.resolve(
+      process.cwd(),
+      process.env.PRIVATE_UPLOAD_DIR || ".data/uploads"
+    );
+
+const globalForDb = globalThis as unknown as {
+  __ptMemoryDb?: DatabaseState;
+};
 
 function ensureDirs() {
   if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -48,21 +60,35 @@ function ensureDirs() {
 }
 
 export function readDb(): DatabaseState {
-  ensureDirs();
-  if (!fs.existsSync(DB_FILE)) {
-    const seeded = createInitialSeedState();
-    writeDb(seeded);
-    return seeded;
+  try {
+    ensureDirs();
+    if (!fs.existsSync(DB_FILE)) {
+      const seeded = globalForDb.__ptMemoryDb ?? createInitialSeedState();
+      writeDb(seeded);
+      return seeded;
+    }
+    const raw = fs.readFileSync(DB_FILE, "utf8");
+    const parsed = JSON.parse(raw) as DatabaseState;
+    globalForDb.__ptMemoryDb = parsed;
+    return parsed;
+  } catch {
+    if (!globalForDb.__ptMemoryDb) {
+      globalForDb.__ptMemoryDb = createInitialSeedState();
+    }
+    return globalForDb.__ptMemoryDb;
   }
-  const raw = fs.readFileSync(DB_FILE, "utf8");
-  return JSON.parse(raw) as DatabaseState;
 }
 
 export function writeDb(state: DatabaseState): void {
-  ensureDirs();
-  const tmpFile = `${DB_FILE}.${process.pid}.tmp`;
-  fs.writeFileSync(tmpFile, JSON.stringify(state, null, 2), "utf8");
-  fs.renameSync(tmpFile, DB_FILE);
+  globalForDb.__ptMemoryDb = state;
+  try {
+    ensureDirs();
+    const tmpFile = `${DB_FILE}.${process.pid}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(state, null, 2), "utf8");
+    fs.renameSync(tmpFile, DB_FILE);
+  } catch {
+    // Fallback to in-memory store if filesystem is read-only
+  }
 }
 
 export function savePrivateUploadFile(params: {
