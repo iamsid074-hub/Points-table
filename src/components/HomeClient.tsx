@@ -180,6 +180,7 @@ export function HomeClient({
 
             <Link
               href="/history"
+              prefetch={true}
               className="group inline-flex w-full items-center justify-center gap-2.5 rounded-full bg-white/90 px-7 py-4 text-base font-semibold tracking-tight text-[#6D28D9] shadow-[0_12px_30px_-8px_rgba(0,0,0,0.12)] border border-purple-200/80 backdrop-blur-md transition-all duration-200 ease-out hover:-translate-y-0.5 hover:bg-purple-50/70 active:translate-y-0 active:scale-[0.96]"
             >
               <History className="h-4 w-4 text-[#7C3AED] transition-transform duration-200 group-hover:scale-110" />
